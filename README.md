@@ -25,6 +25,16 @@ The images we publish are [semantically versioned](https://semver.org/). To ensu
 
 ## Contributing
 
+### Updating tool versions
+
+For `ubuntu.24.04`, `versions.json` is the single source of truth for every tool version. Edit it, then regenerate the Dockerfile `ARG` defaults and labels, the README list and the in-image manifest:
+
+```bash
+python3 scripts/generate_version_artifacts.py --image-dir ubuntu.24.04
+```
+
+The Pester tests are generated from the same file (each tool's `test` command must report its pinned version), and `--check` fails if anything is out of date. Never edit a version in the Dockerfile directly: every `*_VERSION` ARG must belong to a tool in `versions.json`.
+
 ### Testing
 
 To run these tests, you can see the instructions for [Ubuntu](#Ubuntu) and [Windows](#Windows)

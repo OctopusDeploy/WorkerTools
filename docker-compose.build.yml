@@ -10,8 +10,8 @@ services:
     ubuntu.24.04-amd64:
       build:
         context: ./ubuntu.24.04
-        args:
-          TARGETPLATFORM: linux/amd64
+        platforms: ["linux/amd64"]
+      platform: linux/amd64
       image: docker.packages.octopushq.com/octopusdeploy/worker-tools:${BUILD_NUMBER?err}-ubuntu.24.04-amd64
       volumes:
         - ./ubuntu.24.04:/app
@@ -21,8 +21,8 @@ services:
     ubuntu.24.04-arm64:
       build:
         context: ./ubuntu.24.04
-        args:
-          TARGETPLATFORM: linux/arm64
+        platforms: ["linux/arm64"]
+      platform: linux/arm64
       image: docker.packages.octopushq.com/octopusdeploy/worker-tools:${BUILD_NUMBER?err}-ubuntu.24.04-arm64
       volumes:
         - ./ubuntu.24.04:/app
