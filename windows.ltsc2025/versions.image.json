@@ -1,0 +1,147 @@
+{
+  "image": "octopusdeploy/worker-tools",
+  "imageSuffix": "windows.ltsc2025",
+  "baseImage": "mcr.microsoft.com/dotnet/sdk:10.0.300-windowsservercore-ltsc2025@sha256:f4e5c4a1222197f4ed3ea3f069db87d9251b91589616210aa468e31edef7b12c",
+  "tools": {
+    "argocd": {
+      "name": "Argo CD CLI",
+      "version": "3.4.2"
+    },
+    "aws-cli": {
+      "name": "AWS CLI",
+      "version": "2.39.6"
+    },
+    "aws-iam-authenticator": {
+      "name": "AWS IAM Authenticator",
+      "version": "0.7.17"
+    },
+    "aws-powershell": {
+      "name": "AWS PowerShell",
+      "version": "5.0.218"
+    },
+    "azure-cli": {
+      "name": "Azure CLI",
+      "version": "2.92.0"
+    },
+    "azure-powershell": {
+      "name": "Azure PowerShell",
+      "version": "15.6.1"
+    },
+    "chocolatey": {
+      "name": "Chocolatey",
+      "version": "2.7.2"
+    },
+    "dotnet-runtime": {
+      "name": ".NET Runtime",
+      "version": "8.0.27"
+    },
+    "eksctl": {
+      "name": "eksctl",
+      "version": "0.226.0"
+    },
+    "git": {
+      "name": "Git",
+      "version": "2.54.0"
+    },
+    "google-cloud-cli": {
+      "name": "Google Cloud CLI",
+      "version": "592.0.0"
+    },
+    "helm": {
+      "name": "Helm",
+      "version": "3.21.3"
+    },
+    "java-jdk": {
+      "name": "Java JDK",
+      "version": "25.0.0.1"
+    },
+    "kubectl": {
+      "name": "kubectl",
+      "version": "1.36.1"
+    },
+    "kubectl-1.32": {
+      "name": "kubectl 1.32 (C:\\kubectl)",
+      "version": "1.32.12"
+    },
+    "kubectl-1.33": {
+      "name": "kubectl 1.33 (C:\\kubectl)",
+      "version": "1.33.8"
+    },
+    "kubectl-1.34": {
+      "name": "kubectl 1.34 (C:\\kubectl)",
+      "version": "1.34.4"
+    },
+    "kubectl-1.35": {
+      "name": "kubectl 1.35 (C:\\kubectl)",
+      "version": "1.35.1"
+    },
+    "kubelogin": {
+      "name": "kubelogin",
+      "version": "0.2.18"
+    },
+    "nodejs": {
+      "name": "Node.js",
+      "version": "24.22.1"
+    },
+    "nuget-cli": {
+      "name": "NuGet CLI",
+      "version": "7.6.0"
+    },
+    "octopus-cli": {
+      "name": "Octopus CLI",
+      "version": "2.21.1"
+    },
+    "octopus-cli-legacy": {
+      "name": "Octopus CLI (legacy, octo)",
+      "version": "9.1.7"
+    },
+    "octopus-client": {
+      "name": "Octopus Client",
+      "version": "21.12.2734"
+    },
+    "pip": {
+      "name": "pip",
+      "version": "26.1.2"
+    },
+    "python": {
+      "name": "Python",
+      "version": "3.14.5"
+    },
+    "scriptcs": {
+      "name": "scriptcs",
+      "version": "0.17.1"
+    },
+    "seven-zip": {
+      "name": "7-Zip",
+      "version": "26.0.0"
+    },
+    "terraform": {
+      "name": "Terraform",
+      "version": "1.15.8"
+    },
+    "dotnet-framework": {
+      "name": ".NET Framework 4.8.1",
+      "version": null
+    },
+    "dotnet-sdk": {
+      "name": ".NET SDK",
+      "version": null
+    },
+    "google-cloud-gke-auth-plugin": {
+      "name": "Google Cloud GKE auth plugin",
+      "version": null
+    },
+    "npm": {
+      "name": "npm",
+      "version": null
+    },
+    "powershell": {
+      "name": "PowerShell",
+      "version": null
+    },
+    "windows-powershell": {
+      "name": "Windows PowerShell",
+      "version": null
+    }
+  }
+}

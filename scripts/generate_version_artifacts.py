@@ -8,17 +8,21 @@ versions.json is the only source of tool versions for an image. This script writ
     README.md            the tool list between the GENERATED VERSION TABLE markers
 The spec tests read versions.json. Each tool has one test.
 
-Manifest fields (the Windows images can use the same fields):
+Manifest fields (the Windows images use the same fields):
     image, imageSuffix   the published image name and tag suffix
     baseImage            the base image reference, pinned to a digest
+    unpinnedNote         optional. The README text for a tool with a null version.
+                         The default is "(distro package, updated with the base image)".
     tools.<key>.name     the display name
-    tools.<key>.version  the version or release line. Null for an Ubuntu package that changes
-                         with the base image. A null version has no ARG and no label.
+    tools.<key>.version  the version or release line. Null for a tool that changes with the
+                         base image. A null version has no ARG and no label.
     tools.<key>.test     a PowerShell expression. Its output must contain the version.
     tools.<key>.expect   optional. A regex that the output must match instead of the version.
+    tools.<key>.note     optional. The README text for this tool if its version is null.
 
-The ARG name comes from the key: "aws-cli" gives AWS_CLI_VERSION. Each pinned tool must have
-an ARG and one LABEL line. Each *_VERSION ARG and each version LABEL must have a pinned tool.
+The ARG name comes from the key: "aws-cli" gives AWS_CLI_VERSION and "kubectl-1.32" gives
+KUBECTL_1_32_VERSION. Each pinned tool must have an ARG and one LABEL line. Each *_VERSION ARG
+and each version LABEL must have a pinned tool.
 
 Usage:
     generate_version_artifacts.py --image-dir ubuntu.24.04          # write the artifacts
@@ -36,7 +40,8 @@ LABEL_PREFIX = "com.octopus.workers"
 BASE_ARG = "BASE_IMAGE"
 
 ARG_RE = re.compile(r"^(\s*ARG\s+)([A-Za-z_][A-Za-z0-9_]*)=(\S*)(.*)$")
-LABEL_RE = re.compile(rf'^(\s*LABEL\s+{re.escape(LABEL_PREFIX)}\.)([A-Za-z0-9-]+)(\.version=)("[^"]*"|\S*)\s*$')
+LABEL_RE = re.compile(rf'^(\s*LABEL\s+{re.escape(LABEL_PREFIX)}\.)([A-Za-z0-9.-]+)(\.version=)("[^"]*"|\S*)\s*$')
+DEFAULT_UNPINNED_NOTE = "(distro package, updated with the base image)"
 
 
 def arg_name(key: str) -> str:
@@ -99,10 +104,10 @@ def replace_region(text: str, begin: str, end: str, body: str, path: Path) -> st
     return "\n".join(lines[: starts[0] + 1] + body.splitlines() + lines[ends[0]:]) + "\n"
 
 
-def readme_block(tools: dict) -> str:
+def readme_block(tools: dict, unpinned_note: str) -> str:
     rows = []
     for spec in sorted(tools.values(), key=lambda s: s["name"].lower()):
-        version = spec["version"] if spec["version"] is not None else "(distro package, updated with the base image)"
+        version = spec["version"] if spec["version"] is not None else spec.get("note", unpinned_note)
         rows.append(f"- {spec['name']} {version}")
     return "\n".join(rows)
 
@@ -138,7 +143,8 @@ def main():
     df_text, errors = rewrite_dockerfile(dockerfile.read_text(), args_wanted, pinned)
     if errors:
         sys.exit("\n".join(f"ERROR {e}" for e in errors))
-    rm_text = replace_region(readme.read_text(), README_BEGIN, README_END, readme_block(tools), readme)
+    rm_text = replace_region(readme.read_text(), README_BEGIN, README_END,
+                             readme_block(tools, manifest.get("unpinnedNote", DEFAULT_UNPINNED_NOTE)), readme)
 
     outputs = {dockerfile: df_text, readme: rm_text, artifact: image_artifact(manifest)}
     stale = [p for p, text in outputs.items() if not p.exists() or p.read_text() != text]
