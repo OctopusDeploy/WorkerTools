@@ -1,15 +1,14 @@
-# Dot-source this file in a fetch stage. Export-Changes runs an install script block. It then copies
-# each new or changed file to C:\out, with the same path below C:\out.
-# A COPY does not move registry data. Thus, Export-Changes also writes the changes to the machine and
-# user environment to C:\out\ProgramData\worker-tools\env\<Name>.json. apply-env.ps1 applies them.
-# The script runs in Windows PowerShell 5.1.
+# Dot-source in a fetch stage. Export-Changes runs an install script block, then copies each new or
+# changed file to the same path under C:\out. COPY does not carry registry data, so machine and user
+# environment changes go to C:\out\ProgramData\worker-tools\env\<Name>.json for apply-env.ps1.
+# Runs in Windows PowerShell 5.1.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $script:OutDir = 'C:\out'
 
-# These directories change for each container or contain only caches and logs.
+# Per-container state, caches and logs.
 $script:ExcludedDirs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 @(
     $script:OutDir,
@@ -32,20 +31,18 @@ $script:ExcludedDirs = New-Object 'System.Collections.Generic.HashSet[string]' (
     (Join-Path $env:USERPROFILE 'AppData\LocalLow'),
     (Join-Path $env:USERPROFILE '.azure\telemetry'),
     (Join-Path $env:APPDATA 'gcloud\logs'),
-    # DPAPI master keys of the build container. A container with these keys does not start.
+    # DPAPI master keys of the build container; a container with them does not start.
     (Join-Path $env:APPDATA 'Microsoft')
 ) | ForEach-Object { [void]$script:ExcludedDirs.Add($_.TrimEnd('\')) }
 
-# The scan does not go into C:\Windows. These directories are the exceptions. The scan reads only
-# the files directly in them.
+# C:\Windows is skipped except for the files directly in these directories.
 $script:ShallowDirs = @(
     'C:\Windows\System32',
     'C:\Windows\SysWOW64',
     'C:\Windows\System32\WindowsPowerShell\v1.0'
 )
 
-# Windows changes these files when an installer adds performance counters. The registry keeps
-# the related data, and a COPY does not move registry data. Thus, do not copy these files.
+# Changed by performance counter installs; the matching registry data is not copied, so skip them.
 $script:ExcludedFiles = @('perfc*.dat', 'perfh*.dat', 'PerfStringBackup.INI')
 
 function Assert-LastExitCode {
@@ -61,7 +58,7 @@ function Get-FileState {
         try { $entries = $dir.GetFileSystemInfos() } catch { continue }
         foreach ($entry in $entries) {
             if ($entry -is [IO.DirectoryInfo]) {
-                # Junctions such as "C:\Users\All Users" point to directories that the scan reads already.
+                # Junctions (e.g. "C:\Users\All Users") point to directories scanned anyway.
                 if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
                 if ($script:ExcludedDirs.Contains($entry.FullName)) { continue }
                 $stack.Push($entry)
@@ -99,13 +96,13 @@ function Get-EnvChanges($Before, $After) {
         $new = $After[$scope]
         $variables = [ordered]@{}
         foreach ($name in ($new.Keys | Sort-Object)) {
-            # Chocolatey records the time of its last PATH change. This is not a tool setting.
+            # Not a tool setting.
             if ($name -eq 'Path' -or $name -eq 'ChocolateyLastPathUpdate') { continue }
             if ($old[$name] -ne $new[$name]) { $variables[$name] = $new[$name] }
         }
         $oldPath = @("$($old['Path'])" -split ';' | Where-Object { $_ })
         $newPath = @("$($new['Path'])" -split ';' | Where-Object { $_ })
-        # An installer adds an entry before or after the existing entries. Keep that position.
+        # Keep whether the installer prepended or appended entries.
         $firstOld = -1
         for ($i = 0; $i -lt $newPath.Count; $i++) {
             if ($oldPath -contains $newPath[$i]) { $firstOld = $i; break }
@@ -142,8 +139,7 @@ function Export-Changes {
         if ($filesBefore.TryGetValue($entry.Key, [ref]$old) -and $old -eq $entry.Value) { continue }
         $target = Join-Path $script:OutDir $entry.Key.Substring(3)
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-        # A background process of the tool can remove a file after the scan. Do not copy that file.
-        # File.Copy keeps the last write time of the file.
+        # A background process can delete a file after the scan; skip it. File.Copy keeps the write time.
         try { [IO.File]::Copy($entry.Key, $target, $true) }
         catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
         $count++; $bytes += [long]$entry.Value.Split('|')[0]

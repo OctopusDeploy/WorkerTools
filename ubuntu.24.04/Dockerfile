@@ -1,33 +1,26 @@
 # syntax=docker/dockerfile:1
 # check=skip=SecretsUsedInArgOrEnv
-# The SecretsUsedInArgOrEnv check gives a false warning. Some version ARG names contain "AUTH".
+# Version ARG names contain "AUTH", which triggers a false SecretsUsedInArgOrEnv warning.
 #
-# Do not change versions in this file. Change versions.json, then run:
+# Versions are generated. Edit versions.json, then run:
 #   python3 scripts/generate_version_artifacts.py --image-dir ubuntu.24.04
-# The script writes the ARG defaults, the LABEL values, versions.image.json and the README list.
 #
-# Layer structure:
-#   * Each version ARG is in the stage that uses it. BuildKit adds each ARG to the cache key
-#     of each RUN after it. An ARG at the top of the file causes a full rebuild.
-#   * Each pinned tool installs into /out in its own fetch stage. COPY --link copies /out into
-#     the final image. These layers do not change when a different layer changes.
-#   * The final stage uses RUN only for Ubuntu packages. These layers change only with
-#     BASE_IMAGE. They are before all COPY --link layers.
+# Each version ARG lives in the stage that uses it, so a bump only rebuilds that stage.
+# Each pinned tool installs into /out in its own stage and is COPY --link'd into the final image.
 
 ARG BASE_IMAGE=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
-# Fetch stages. Only the /out directory of each stage goes into the final image.
+# Fetch stages. Only /out goes into the final image.
 FROM ${BASE_IMAGE} AS fetch
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN apt-get update && \
     apt-get install -y --no-install-recommends binutils ca-certificates curl unzip xz-utils && \
     rm -rf /var/lib/apt/lists/*
-# export-debs PKG... copies the files of the installed packages into /out.
-# It also writes /var/lib/dpkg/status.d/<pkg>. SBOM scanners such as Trivy and Syft read this file.
+# export-debs PKG... copies installed package files into /out, plus dpkg status.d entries for SBOM scanners.
 COPY --chmod=755 <<"EOF" /usr/local/bin/export-debs
 #!/bin/bash
 set -euo pipefail
-mkdir -p /out/var/lib/dpkg/status.d
+out-dir /var/lib/dpkg/status.d
 for pkg in "$@"; do
     dpkg-query -L "$pkg" | while IFS= read -r path; do
         case "$path" in /usr/share/doc/*|/usr/share/man/*) continue ;; esac
@@ -36,50 +29,71 @@ for pkg in "$@"; do
     dpkg-query -s "$pkg" > "/out/var/lib/dpkg/status.d/$pkg"
 done
 EOF
+# out-dir DIR... creates /out/DIR, copying owner and mode from the base image (755 if absent).
+# COPY --link applies /out directory modes to the final image, so never use curl --create-dirs (750).
+COPY --chmod=755 <<"EOF" /usr/local/bin/out-dir
+#!/bin/bash
+set -euo pipefail
+mkdir -p /out
+for dir in "$@"; do
+    path=
+    IFS=/ read -ra parts <<< "${dir#/}"
+    for part in "${parts[@]}"; do
+        path="$path/$part"
+        [ -d "/out$path" ] && continue
+        mkdir -m 755 "/out$path"
+        if [ -d "$path" ]; then
+            chown --reference="$path" "/out$path"
+            chmod --reference="$path" "/out$path"
+        fi
+    done
+done
+EOF
+# fetch-bin URL PATH downloads URL to /out/PATH with mode 755.
+COPY --chmod=755 <<"EOF" /usr/local/bin/fetch-bin
+#!/bin/bash
+set -euo pipefail
+out-dir "$(dirname "$2")"
+curl -fsSL --retry 3 -o "/out$2" "$1"
+chmod 755 "/out$2"
+EOF
 WORKDIR /tmp/fetch
 
 FROM fetch AS yq
 ARG TARGETARCH
 ARG YQ_VERSION=4.54.3
-RUN curl -fsSL --retry 3 --create-dirs -o /out/usr/bin/yq \
-        "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${TARGETARCH}" && \
-    chmod 755 /out/usr/bin/yq
+RUN fetch-bin "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${TARGETARCH}" /usr/bin/yq
 
 FROM fetch AS ecs-cli
 ARG TARGETARCH
 ARG ECS_CLI_VERSION=1.21.0
-RUN curl -fsSL --retry 3 --create-dirs -o /out/usr/local/bin/ecs-cli \
-        "https://amazon-ecs-cli.s3.amazonaws.com/ecs-cli-linux-${TARGETARCH}-v${ECS_CLI_VERSION}" && \
-    chmod 755 /out/usr/local/bin/ecs-cli
+RUN fetch-bin "https://amazon-ecs-cli.s3.amazonaws.com/ecs-cli-linux-${TARGETARCH}-v${ECS_CLI_VERSION}" /usr/local/bin/ecs-cli
 
 FROM fetch AS aws-iam-authenticator
 ARG TARGETARCH
 ARG AWS_IAM_AUTHENTICATOR_VERSION=0.7.14
-RUN curl -fsSL --retry 3 --create-dirs -o /out/usr/local/bin/aws-iam-authenticator \
-        "https://github.com/kubernetes-sigs/aws-iam-authenticator/releases/download/v${AWS_IAM_AUTHENTICATOR_VERSION}/aws-iam-authenticator_${AWS_IAM_AUTHENTICATOR_VERSION}_linux_${TARGETARCH}" && \
-    chmod 755 /out/usr/local/bin/aws-iam-authenticator
+RUN fetch-bin "https://github.com/kubernetes-sigs/aws-iam-authenticator/releases/download/v${AWS_IAM_AUTHENTICATOR_VERSION}/aws-iam-authenticator_${AWS_IAM_AUTHENTICATOR_VERSION}_linux_${TARGETARCH}" \
+        /usr/local/bin/aws-iam-authenticator
 
 FROM fetch AS kubelogin
 ARG TARGETARCH
 ARG KUBELOGIN_VERSION=0.2.19
 RUN curl -fsSL --retry 3 -o kubelogin.zip \
         "https://github.com/Azure/kubelogin/releases/download/v${KUBELOGIN_VERSION}/kubelogin-linux-${TARGETARCH}.zip" && \
-    mkdir -p /out/usr/local/bin && \
+    out-dir /usr/local/bin && \
     unzip -q -j kubelogin.zip "bin/linux_${TARGETARCH}/kubelogin" -d /out/usr/local/bin && \
     strip --strip-all /out/usr/local/bin/kubelogin
 
 FROM fetch AS linkerd
 ARG TARGETARCH
 ARG LINKERD_VERSION=edge-26.12.1
-# The upstream install script uses this location. The final stage sets LINKERD_HOME and PATH.
-RUN curl -fsSL --retry 3 --create-dirs -o /out/root/.linkerd2/bin/linkerd \
-        "https://github.com/linkerd/linkerd2/releases/download/${LINKERD_VERSION}/linkerd2-cli-${LINKERD_VERSION}-linux-${TARGETARCH}" && \
-    chmod 755 /out/root/.linkerd2/bin/linkerd && \
-    chmod 700 /out/root
+# Not the upstream ~/.linkerd2/bin: /root is unreadable to non-root users.
+RUN fetch-bin "https://github.com/linkerd/linkerd2/releases/download/${LINKERD_VERSION}/linkerd2-cli-${LINKERD_VERSION}-linux-${TARGETARCH}" \
+        /usr/local/bin/linkerd
 
 FROM fetch AS octopus-client
 ARG OCTOPUS_CLIENT_VERSION=21.6.2652
-# Scripts use /Octopus.Client.dll. Do not change this location.
+# Scripts expect /Octopus.Client.dll.
 RUN curl -fsSL --retry 3 -o client.nupkg \
         "https://api.nuget.org/v3-flatcontainer/octopus.client/${OCTOPUS_CLIENT_VERSION}/octopus.client.${OCTOPUS_CLIENT_VERSION}.nupkg" && \
     unzip -q -j client.nupkg 'lib/netstandard2.0/*' -d /out
@@ -87,27 +101,24 @@ RUN curl -fsSL --retry 3 -o client.nupkg \
 FROM fetch AS powershell
 ARG TARGETARCH
 ARG POWERSHELL_VERSION=7.6.1
-RUN mkdir -p /out/opt/microsoft/powershell/7 /out/usr/bin && \
+RUN out-dir /opt/microsoft/powershell/7 /usr/bin && \
     curl -fsSL --retry 3 \
         "https://github.com/PowerShell/PowerShell/releases/download/v${POWERSHELL_VERSION}/powershell-${POWERSHELL_VERSION}-linux-${TARGETARCH/amd64/x64}.tar.gz" | \
-        tar -xz -C /out/opt/microsoft/powershell/7 && \
+        tar -xz --no-same-owner -C /out/opt/microsoft/powershell/7 && \
     chmod 755 /out/opt/microsoft/powershell/7/pwsh && \
     ln -s /opt/microsoft/powershell/7/pwsh /out/usr/bin/pwsh
 
-# Modules from the PowerShell Gallery are the same for all architectures.
+# Gallery modules are architecture independent.
 FROM fetch AS psgallery
-# PowerShellGet loads en-US culture data. This data is not available without ICU.
+# PowerShellGet needs ICU for en-US culture data.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends libicu74 && \
     rm -rf /var/lib/apt/lists/* && \
-    mkdir -p /out/usr/local/share/powershell/Modules
+    out-dir /usr/local/share/powershell/Modules
 COPY --from=powershell /out/ /
 ENV POWERSHELL_TELEMETRY_OPTOUT=1
-# save-module.ps1 changes PSGetModuleInfo.xml. Thus, the same module version gives the same bytes:
-#   * It sorts the Includes keys. .NET writes hashtable keys in a random order in each process.
-#   * It keeps only package data in AdditionalMetadata. Gallery data such as download counts changes.
-#   * It removes the /out prefix from InstalledLocation.
-# Get-InstalledModule and Update-Module operate correctly after these changes.
+# save-module.ps1 makes PSGetModuleInfo.xml reproducible: sorted Includes keys, only package facts
+# in AdditionalMetadata (gallery stats change), and no /out prefix in InstalledLocation.
 COPY <<"EOF" /usr/local/bin/save-module.ps1
 param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
@@ -139,15 +150,14 @@ FROM psgallery AS azure-powershell
 ARG AZURE_POWERSHELL_VERSION=15.5.0
 RUN pwsh -NoLogo -NoProfile -File /usr/local/bin/save-module.ps1 -Name Az -Version "${AZURE_POWERSHELL_VERSION}"
 
-# Third-party .deb tools. apt installs each package in its fetch stage. Thus, dependencies and
-# maintainer scripts operate as in a usual installation. Only the package files, the status.d file
-# and the vendor repository configuration go into /out. Layer 1 of the final image contains the
-# Ubuntu libraries that azure-cli needs.
+# Third-party .deb tools are installed with apt in their stage; only package files, status.d
+# and the repository config go into /out.
 # https://learn.microsoft.com/en-us/cli/azure/install-azure-cli-linux?pivots=apt
 FROM fetch AS azure-cli
 ARG AZURE_CLI_VERSION=2.92.0-1~noble
-# The az config command prevents a Bicep warning: https://github.com/Azure/arm-deploy/issues/173
-RUN curl -fsSL --retry 3 --create-dirs -o /etc/apt/keyrings/microsoft.asc https://packages.microsoft.com/keys/microsoft.asc && \
+# Prevents a Bicep warning: https://github.com/Azure/arm-deploy/issues/173
+RUN mkdir -p /etc/apt/keyrings && \
+    curl -fsSL --retry 3 -o /etc/apt/keyrings/microsoft.asc https://packages.microsoft.com/keys/microsoft.asc && \
     . /etc/os-release && \
     printf 'Types: deb\nURIs: https://packages.microsoft.com/repos/azure-cli/\nSuites: %s\nComponents: main\nSigned-by: /etc/apt/keyrings/microsoft.asc\n' \
         "${VERSION_CODENAME}" > /etc/apt/sources.list.d/azure-cli.sources && \
@@ -156,16 +166,17 @@ RUN curl -fsSL --retry 3 --create-dirs -o /etc/apt/keyrings/microsoft.asc https:
     export-debs azure-cli && \
     cp -a --parents /etc/apt/keyrings/microsoft.asc /etc/apt/sources.list.d/azure-cli.sources /out && \
     az config set bicep.use_binary_from_path=false --only-show-errors && \
-    install -d -m 700 /out/root && install -d -m 755 /out/root/.azure && \
+    out-dir /root/.azure && \
     install -m 600 /root/.azure/config /out/root/.azure/config
 
 # https://cloud.google.com/sdk/docs/install-sdk#deb
 FROM fetch AS google-cloud-cli
 ARG GOOGLE_CLOUD_CLI_VERSION=592.0.0-0
 ARG GOOGLE_CLOUD_GKE_AUTH_PLUGIN_VERSION=592.0.0-0
-# PYTHONHASHSEED=0 makes the .pyc files from the postinst the same in each build.
+# PYTHONHASHSEED=0 makes the postinst .pyc files reproducible.
 RUN export PYTHONHASHSEED=0 && \
-    curl -fsSL --retry 3 --create-dirs -o /usr/share/keyrings/cloud.google.asc https://packages.cloud.google.com/apt/doc/apt-key.gpg && \
+    mkdir -p /usr/share/keyrings && \
+    curl -fsSL --retry 3 -o /usr/share/keyrings/cloud.google.asc https://packages.cloud.google.com/apt/doc/apt-key.gpg && \
     echo "deb [signed-by=/usr/share/keyrings/cloud.google.asc] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
@@ -177,33 +188,33 @@ RUN export PYTHONHASHSEED=0 && \
 FROM fetch AS octopus-cli
 ARG TARGETARCH
 ARG OCTOPUS_CLI_VERSION=2.21.0
-RUN mkdir -p /out/usr/bin && \
+RUN out-dir /usr/bin && \
     curl -fsSL --retry 3 \
         "https://github.com/OctopusDeploy/cli/releases/download/v${OCTOPUS_CLI_VERSION}/octopus_${OCTOPUS_CLI_VERSION}_linux_${TARGETARCH}.tar.gz" | \
-        tar -xz -C /out/usr/bin octopus
+        tar -xz --no-same-owner -C /out/usr/bin octopus
 
 FROM fetch AS eksctl
 ARG TARGETARCH
 ARG EKSCTL_VERSION=0.226.0
-RUN mkdir -p /out/usr/local/bin && \
+RUN out-dir /usr/local/bin && \
     curl -fsSL --retry 3 \
         "https://github.com/eksctl-io/eksctl/releases/download/v${EKSCTL_VERSION}/eksctl_Linux_${TARGETARCH}.tar.gz" | \
-        tar -xz -C /out/usr/local/bin eksctl
+        tar -xz --no-same-owner -C /out/usr/local/bin eksctl
 
 FROM fetch AS terraform
 ARG TARGETARCH
 ARG TERRAFORM_VERSION=1.15.8
 RUN curl -fsSL --retry 3 -o terraform.zip \
         "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${TARGETARCH}.zip" && \
-    mkdir -p /out/usr/local/bin && \
+    out-dir /usr/local/bin && \
     unzip -q terraform.zip terraform -d /out/usr/local/bin
 
-# The NodeSource .deb gives package data for the SBOM. Trivy cannot identify a node binary
-# without package data.
+# The .deb provides package data; Trivy cannot identify a bare node binary.
 # https://github.com/nodesource/distributions
 FROM fetch AS nodejs
 ARG NODEJS_VERSION=24.22.1
-RUN curl -fsSL --retry 3 --create-dirs -o /usr/share/keyrings/nodesource.asc https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key && \
+RUN mkdir -p /usr/share/keyrings && \
+    curl -fsSL --retry 3 -o /usr/share/keyrings/nodesource.asc https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key && \
     printf 'Types: deb\nURIs: https://deb.nodesource.com/node_%s.x\nSuites: nodistro\nComponents: main\nSigned-By: /usr/share/keyrings/nodesource.asc\n' \
         "${NODEJS_VERSION%%.*}" > /etc/apt/sources.list.d/nodesource.sources && \
     apt-get update && \
@@ -220,47 +231,42 @@ RUN arch=${TARGETARCH/amd64/x86_64} && \
         "https://awscli.amazonaws.com/awscli-exe-linux-${arch/arm64/aarch64}-${AWS_CLI_VERSION}.zip" && \
     unzip -q awscliv2.zip && \
     ./aws/install --install-dir /usr/local/aws-cli --bin-dir /usr/local/bin && \
-    mkdir -p /out/usr/local/bin && \
+    out-dir /usr/local/bin && \
     cp -a /usr/local/aws-cli /out/usr/local/ && \
     cp -a /usr/local/bin/aws /usr/local/bin/aws_completer /out/usr/local/bin/
 
 FROM fetch AS istio
 ARG TARGETARCH
 ARG ISTIO_VERSION=1.29.2
-RUN mkdir -p /out/usr/local/bin && \
+RUN out-dir /usr/local/bin && \
     curl -fsSL --retry 3 \
         "https://github.com/istio/istio/releases/download/${ISTIO_VERSION}/istioctl-${ISTIO_VERSION}-linux-${TARGETARCH}.tar.gz" | \
-        tar -xz -C /out/usr/local/bin istioctl
+        tar -xz --no-same-owner -C /out/usr/local/bin istioctl
 
 FROM fetch AS argocd
 ARG TARGETARCH
 ARG ARGOCD_VERSION=3.3.9
-RUN curl -fsSL --retry 3 --create-dirs -o /out/usr/local/bin/argocd \
-        "https://github.com/argoproj/argo-cd/releases/download/v${ARGOCD_VERSION}/argocd-linux-${TARGETARCH}" && \
-    strip --strip-all /out/usr/local/bin/argocd && \
-    chmod 555 /out/usr/local/bin/argocd
+RUN fetch-bin "https://github.com/argoproj/argo-cd/releases/download/v${ARGOCD_VERSION}/argocd-linux-${TARGETARCH}" /usr/local/bin/argocd && \
+    strip --strip-all /out/usr/local/bin/argocd
 
 FROM fetch AS helm
 ARG TARGETARCH
 ARG HELM_VERSION=3.21.3
-RUN mkdir -p /out/usr/local/bin && \
+RUN out-dir /usr/local/bin && \
     curl -fsSL --retry 3 "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${TARGETARCH}.tar.gz" | \
-        tar -xz --strip-components=1 -C /out/usr/local/bin "linux-${TARGETARCH}/helm"
+        tar -xz --no-same-owner --strip-components=1 -C /out/usr/local/bin "linux-${TARGETARCH}/helm"
 
 FROM fetch AS kubectl
 ARG TARGETARCH
 ARG KUBECTL_VERSION=1.36.7
-RUN curl -fsSL --retry 3 --create-dirs -o /out/usr/local/bin/kubectl \
-        "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" && \
-    chmod 755 /out/usr/local/bin/kubectl
+RUN fetch-bin "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" /usr/local/bin/kubectl
 
 # Final image.
 FROM ${BASE_IMAGE}
 ENV DEBIAN_FRONTEND=noninteractive
 
-# 1. Ubuntu packages. These change only with BASE_IMAGE.
-#    Line 1: .NET dependencies for self-contained apps such as Calamari and pwsh. Do not remove
-#    these packages. Other packages do not always install them.
+# 1. Ubuntu packages.
+#    Line 1: .NET dependencies for self-contained apps (Calamari, pwsh). Do not remove.
 #    https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install?pivots=os-linux-ubuntu-2404#dependencies
 #    Line 2: The libraries that azure-cli needs.
 RUN apt-get update && \
@@ -272,8 +278,7 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# 2. .NET SDK from the Ubuntu archive. The ARG sets the release line. A BASE_IMAGE change gets
-#    the latest patch release.
+# 2. .NET SDK from the Ubuntu archive. The ARG sets the release line only.
 #    https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install
 ARG DOTNET_SDK_VERSION=10.0
 RUN printf 'Package: dotnet* aspnet* netstandard*\nPin: origin "packages.microsoft.com"\nPin-Priority: -10\n' > /etc/apt/preferences && \
@@ -305,11 +310,8 @@ RUN add-apt-repository -y ppa:deadsnakes/ppa && \
     rm -rf /var/lib/apt/lists/*
 LABEL com.octopus.workers.python.version="3.14"
 
-# 5. Pinned tools. Each tool has its own layer. Each --link layer is independent. Thus, the order
-#    does not change the BuildKit cache. Some clients identify a layer by its parent layers.
-#    For these clients, the tools that change less often are first.
-#    The LABEL after each COPY shows the tool and version of that layer in the image history
-#    and on Docker Hub.
+# 5. Pinned tools, one layer each. Order does not affect the BuildKit cache; rarely-changing tools
+#    come first for clients that identify layers by their parents. Each LABEL records the version.
 COPY --link --from=yq /out/ /
 LABEL com.octopus.workers.yq.version="4.54.3"
 COPY --link --from=ecs-cli /out/ /
@@ -352,8 +354,5 @@ LABEL com.octopus.workers.helm.version="3.21.3"
 COPY --link --from=kubectl /out/ /
 LABEL com.octopus.workers.kubectl.version="1.36.7"
 
-ENV LINKERD_HOME=/root/.linkerd2
-ENV PATH="${LINKERD_HOME}/bin:${PATH}"
-
-# The generator writes versions.image.json. Do not change that file.
+# Generated; do not edit.
 COPY versions.image.json /opt/worker-tools/versions.json

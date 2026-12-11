@@ -17,6 +17,8 @@ If you want a tool version that is not yet available, PRs are welcome.
 
 If the tools or the way they are managed don't fit your particular use case, it is easy to [create your own images](https://octopus.com/docs/projects/steps/execution-containers-for-workers#which-image) to use as execution containers.
 
+Our Dockerfiles are structured for better caching and layer sharing, so they may not be a good template for your own image. If you build your own execution container, the only real prerequisite is what self-contained .NET apps such as Calamari need. On Linux, a good starting point is the [`dotnet/runtime-deps`](https://hub.docker.com/r/microsoft/dotnet-runtime-deps) image. On Windows, use a Windows Server `ltsc2025` or newer base image. See [Custom Docker images](https://octopus.com/docs/projects/steps/execution-containers-for-workers#custom-docker-images) for the full requirements.
+
 ## Getting Started
 
 See the docs to get started using the `octopusdeploy/worker-tools` image as an [execution container for workers](https://octopus.com/docs/deployment-process/execution-containers-for-workers).
@@ -40,21 +42,11 @@ The Pester tests are generated from the same file (each tool's `test` command mu
 
 To run these tests, you can see the instructions for [Ubuntu](#Ubuntu) and [Windows](#Windows)
 
-N.B. all commands below should be run from the project root directory.
+N.B. start each block below from the project root directory.
 
 ### Ubuntu
 
 Our tests are implemented in `Pester`, which relies on `PowerShell`.
-
-#### Option 1: Build and Test scripts
-
-```bash
-./build.sh --image-directory='ubuntu.24.04'
-```
-
-Runs a build and test of the `ubuntu.24.04` container
-
-#### Option 2: DIY
 
 ```bash
 cd ubuntu.24.04
@@ -71,18 +63,8 @@ Then within the running docker container
 
 ### Windows
 
-#### Option 1: Build and Test scripts
-
 ```powershell
-build.ps1 -image-directory 'windows.ltsc2025'
-```
-
-Runs a build and test of the `windows.ltsc2025` container
-
-#### Option 2: DIY
-
-```powershell
-cd windows.ltsc2012
+cd windows.ltsc2025
 docker build . -t worker-tools
 docker build . -t worker-tools-tests -f Tests.Dockerfile --build-arg ContainerUnderTest=worker-tools
 docker run -it -v ${pwd}:c:\app worker-tools-tests pwsh

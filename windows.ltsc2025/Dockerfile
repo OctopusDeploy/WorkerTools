@@ -1,25 +1,19 @@
 # escape=`
 
-# versions.json sets the tool versions. After a change to versions.json, run:
+# Versions are generated. Edit versions.json, then run:
 #   python3 scripts/generate_version_artifacts.py --image-dir windows.ltsc2025
-# The generator writes the ARG defaults and the LABEL values in this file.
 #
-# Each tool installs in its own fetch stage. Each ARG is in the stage that uses it. Thus, a version
-# change runs only the install of that tool again. Export-Changes copies the new and changed files
-# of the install to C:\out. It also records the changes to the environment. The final stage copies
-# C:\out of each stage. apply-env.ps1 then applies the environment changes.
-# The classic builder makes a new layer for each instruction after a changed layer. A Windows client
-# downloads each layer again from the first changed layer to the end. The final stage order sets
-# that cost. See the comment at the final stage.
+# Each tool installs in its own fetch stage, with its ARG in that stage. Export-Changes copies the
+# new and changed files to C:\out and records environment changes; the final stage copies each
+# C:\out and apply-env.ps1 applies the environment changes. Final stage order sets the download
+# cost of a release (see there).
 #
-# The classic builder gives the RUN text to powershell.exe as one command line. powershell.exe
-# removes the double quotes. Thus, use only single quotes in RUN instructions.
+# The classic builder passes RUN text to powershell.exe as one command line, which strips double
+# quotes. Use only single quotes in RUN instructions.
 
 ARG BASE_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.300-windowsservercore-ltsc2025@sha256:f4e5c4a1222197f4ed3ea3f069db87d9251b91589616210aa468e31edef7b12c
 
-# Chocolatey, its extensions and the NuGet package provider. The fetch stages and the final image
-# start from here. Some packages, such as scriptcs, use functions from the extensions. Each fetch
-# stage installs only its own package. Thus, the extensions must be in this stage.
+# Chocolatey, its extensions and the NuGet provider. Some packages (e.g. scriptcs) need the extensions.
 FROM ${BASE_IMAGE} AS chocolatey
 SHELL ["powershell", "-Command"]
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -69,7 +63,7 @@ RUN . C:\build\export-changes.ps1; Export-Changes python { `
         & (Get-Item C:\Python3*\python.exe).FullName -m pip install --no-cache-dir --upgrade pip==$Env:PIP_VERSION; Assert-LastExitCode `
     }
 
-# The base image has MinGit on the PATH. Put this Git first. Thus, "git" runs the pinned version.
+# The base image has MinGit on the PATH; this Git goes first so "git" is the pinned version.
 FROM fetch AS git
 ARG GIT_VERSION=2.54.0
 RUN . C:\build\export-changes.ps1; Export-Changes git { `
@@ -135,8 +129,8 @@ RUN . C:\build\export-changes.ps1; Export-Changes azure-powershell { `
         Get-ChildItem (Get-Module -ListAvailable Az, Az.*).ModuleBase -Recurse -Filter *-help.xml | Remove-Item -Force `
     }
 
-# The bicep setting removes an az cli warning. https://github.com/Azure/arm-deploy/issues/173
-# AZURE_CORE_COLLECT_TELEMETRY applies only to this RUN. It stops the background telemetry upload.
+# The bicep setting prevents an az warning: https://github.com/Azure/arm-deploy/issues/173
+# AZURE_CORE_COLLECT_TELEMETRY stops the background telemetry upload during this RUN.
 FROM fetch AS azure-cli
 ARG AZURE_CLI_VERSION=2.92.0
 RUN . C:\build\export-changes.ps1; Export-Changes azure-cli { `
@@ -145,8 +139,7 @@ RUN . C:\build\export-changes.ps1; Export-Changes azure-cli { `
         & 'C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin\az.cmd' config set bicep.use_binary_from_path=false; Assert-LastExitCode `
     }
 
-# The gcloudsdk package needs 7-Zip and python. It puts the SDK on the user PATH only. Thus, the
-# stage also puts it on the machine PATH, so that each container user can run gcloud.
+# gcloudsdk only adds the SDK to the user PATH; also add it to the machine PATH for all users.
 FROM python AS google-cloud-cli
 COPY --from=seven-zip C:\out\ C:\
 ARG GOOGLE_CLOUD_CLI_VERSION=592.0.0
@@ -203,9 +196,8 @@ RUN . C:\build\export-changes.ps1; Export-Changes helm { `
         Move-Item C:\build\helm\windows-amd64\helm.exe C:\Windows\System32\helm.exe `
     }
 
-# C:\kubectl has one kubectl-<version>.exe for each supported minor version. Each minor version has
-# its own stage. Thus, a patch release changes one layer. The kubectl stage also writes the default
-# kubectl.exe and puts C:\kubectl on the PATH.
+# C:\kubectl holds one kubectl-<version>.exe per supported minor version, each in its own stage so a
+# patch changes one layer. The kubectl stage also writes the default kubectl.exe and sets the PATH.
 FROM fetch AS kubectl-1.32
 ARG KUBECTL_1_32_VERSION=1.32.12
 RUN . C:\build\export-changes.ps1; Export-Changes kubectl-1.32 { `
@@ -244,19 +236,14 @@ RUN . C:\build\export-changes.ps1; Export-Changes kubectl { `
     }
 
 # Final image.
-# Releases:
-#   Quarterly: BASE_IMAGE and minor or major tool versions. Each layer changes. The order is not
-#              important for these releases.
-#   Ad hoc:    patch versions that fix CVEs. Only the layers from the first changed layer to the end
-#              change. The order sets the size of these releases.
-# Put a layer before another layer if it gets fewer CVE patches for each MB. Thus:
-#   1. Layers that get no patches between quarterly releases.
-#   2. Large layers that get few patches.
-#   3. Go tools. A Go standard library CVE needs a new release of each Go tool at the same time.
-#   4. Layers that get frequent patches. The smallest are last.
-# Before you move a layer, estimate the patch rate and the size. Then compare the expected ad hoc
-# download size of the two orders.
-# The LABEL after each COPY shows the tool and version of that layer in the image history.
+# A changed layer invalidates every layer after it, so ad hoc CVE patch releases download from the
+# first changed layer to the end. (Quarterly releases change everything, so order is irrelevant.)
+# Order layers by fewer CVE patches per MB first:
+#   1. No patches between quarterly releases.
+#   2. Large, rarely patched.
+#   3. Go tools (a Go stdlib CVE needs a new release of every Go tool).
+#   4. Frequently patched, smallest last.
+# Each LABEL records the tool version in the image history.
 FROM chocolatey
 COPY --from=octopus-cli-legacy C:\out\ C:\
 LABEL com.octopus.workers.octopus-cli-legacy.version="9.1.7"
@@ -319,5 +306,5 @@ LABEL com.octopus.workers.seven-zip.version="26.0.0"
 
 RUN C:\ProgramData\worker-tools\apply-env.ps1
 
-# The generator writes versions.image.json. Do not change that file.
+# Generated; do not edit.
 COPY versions.image.json C:\ProgramData\worker-tools\versions.json

@@ -3,10 +3,8 @@ $ErrorActionPreference = "Continue"
 $pesterModules = @( Get-Module -Name "Pester");
 Write-Host 'Running tests with Pester v'+$($pesterModules[0].Version)
 
-# The tests come from ../versions.json. Each tool has one It block, which runs the test expression
-# of the tool. The output must contain the pinned version or match expect.
-# For a tool with a null version, the expression must only complete without an error.
-# -ForEach needs the test data during discovery. Thus, BeforeDiscovery builds the test data.
+# One It per tool in ../versions.json: the probe's output must contain the pinned version (or match
+# expect). A null version only needs the probe to succeed.
 
 BeforeDiscovery {
     $manifest = Get-Content (Join-Path $PSScriptRoot '..' 'versions.json') -Raw | ConvertFrom-Json

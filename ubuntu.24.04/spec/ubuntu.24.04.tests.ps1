@@ -3,10 +3,8 @@ $ErrorActionPreference = "Continue"
 $pesterModules = @( Get-Module -Name "Pester");
 Write-Host 'Running tests with Pester v'+$($pesterModules[0].Version)
 
-# The tests come from ../versions.json. Each tool has one It block, which runs the test expression
-# of the tool. The output must contain the pinned version or match expect.
-# For a tool with a null version, the expression must only complete without an error.
-# -ForEach needs the test data during discovery. Thus, BeforeDiscovery builds the test data.
+# One It per tool in ../versions.json: the probe's output must contain the pinned version (or match
+# expect). A null version only needs the probe to succeed.
 
 BeforeDiscovery {
     $manifest = Get-Content (Join-Path $PSScriptRoot '..' 'versions.json') -Raw | ConvertFrom-Json
@@ -14,8 +12,7 @@ BeforeDiscovery {
         $spec = $prop.Value
         $expect = $spec.expect
         if (-not $expect -and $spec.version) {
-            # Use the numeric part of the version: "v0.2.19" gives "0.2.19" and "2.92.0-1~noble"
-            # gives "2.92.0". A version that does not start with a number, such as "edge-26.12.1", stays the same.
+            # Numeric core: "v0.2.19" -> "0.2.19", "2.92.0-1~noble" -> "2.92.0"; "edge-26.12.1" is kept.
             $v = $spec.version -replace '^v', ''
             $core = if ($v -match '^(\d+(?:\.\d+)*)') { $Matches[1] } else { $v }
             $expect = [regex]::Escape($core)
@@ -35,6 +32,17 @@ Describe 'image metadata' {
         $baked = Get-Content '/opt/worker-tools/versions.json' -Raw
         $generated = Get-Content (Join-Path $PSScriptRoot '..' 'versions.image.json') -Raw
         $baked | Should -BeExactly $generated
+    }
+}
+
+# The root tests below cannot catch root-only directories or files, so run each probe as "nobody".
+Describe 'installed tools as a non-root user' {
+    It '<Name> (<Version>)' -ForEach $tools {
+        $output = (& setpriv --reuid=65534 --regid=65534 --clear-groups env HOME=/tmp pwsh -NoLogo -NoProfile -Command $Probe 2>&1 | Out-String)
+        $LASTEXITCODE | Should -Be 0 -Because "'$Probe' must succeed as a non-root user. Output: $output"
+        if ($Expect) {
+            $output | Should -Match $Expect -Because "'$Probe' must report $Version"
+        }
     }
 }
 

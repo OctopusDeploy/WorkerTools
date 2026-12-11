@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
 """Write the version artifacts of an image from its versions.json file.
 
-versions.json is the only source of tool versions for an image. This script writes:
-    Dockerfile           the default of each `ARG <KEY>_VERSION=` line and of `ARG BASE_IMAGE=`
-    Dockerfile           the value of each `LABEL com.octopus.workers.<key>.version=` line
-    versions.image.json  the manifest that the image contains at /opt/worker-tools/versions.json
+Writes:
+    Dockerfile           the defaults of `ARG <KEY>_VERSION=` and `ARG BASE_IMAGE=`, and the
+                         values of `LABEL com.octopus.workers.<key>.version=`
+    versions.image.json  the manifest baked into the image at /opt/worker-tools/versions.json
     README.md            the tool list between the GENERATED VERSION TABLE markers
-The spec tests read versions.json. Each tool has one test.
 
-Manifest fields (the Windows images use the same fields):
+Manifest fields (Linux and Windows images):
     image, imageSuffix   the published image name and tag suffix
     baseImage            the base image reference, pinned to a digest
-    unpinnedNote         optional. The README text for a tool with a null version.
-                         The default is "(distro package, updated with the base image)".
+    unpinnedNote         optional README text for tools with a null version
     tools.<key>.name     the display name
-    tools.<key>.version  the version or release line. Null for a tool that changes with the
-                         base image. A null version has no ARG and no label.
-    tools.<key>.test     a PowerShell expression. Its output must contain the version.
-    tools.<key>.expect   optional. A regex that the output must match instead of the version.
-    tools.<key>.note     optional. The README text for this tool if its version is null.
+    tools.<key>.version  the version or release line; null for tools that follow the base image
+                         (no ARG, no label)
+    tools.<key>.test     a PowerShell expression whose output must contain the version
+    tools.<key>.expect   optional regex that the output must match instead of the version
+    tools.<key>.note     optional README text for this tool if its version is null
 
-The ARG name comes from the key: "aws-cli" gives AWS_CLI_VERSION and "kubectl-1.32" gives
-KUBECTL_1_32_VERSION. Each pinned tool must have an ARG and one LABEL line. Each *_VERSION ARG
-and each version LABEL must have a pinned tool.
+The ARG name derives from the key: "aws-cli" -> AWS_CLI_VERSION, "kubectl-1.32" -> KUBECTL_1_32_VERSION.
+Each pinned tool needs exactly one ARG and one LABEL, and each *_VERSION ARG and version LABEL
+needs a pinned tool.
 
 Usage:
     generate_version_artifacts.py --image-dir ubuntu.24.04          # write the artifacts
@@ -67,8 +65,7 @@ def load_manifest(path: Path) -> dict:
 
 
 def rewrite_dockerfile(text: str, args: dict, labels: dict) -> tuple[str, list[str]]:
-    """Set the default of each version ARG and the value of each version LABEL.
-    Return errors for missing, duplicate and unknown version ARGs and LABELs."""
+    """Set version ARG defaults and LABEL values; return errors for missing, duplicate or unknown ones."""
     seen_args, label_lines, errors, out = set(), {}, [], []
     for line in text.splitlines():
         if m := ARG_RE.match(line):

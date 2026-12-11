@@ -1,6 +1,5 @@
-# Apply the environment changes of the fetch stages to the machine and user environment.
-# Export-Changes writes one env file for each tool that changes the environment.
-# The script reads the files in name order. Thus, the PATH order does not change between builds.
+# Applies the environment changes recorded by Export-Changes (one env file per tool) to the machine
+# and user environment. Files are read in name order so PATH order is stable.
 $ErrorActionPreference = 'Stop'
 
 foreach ($file in Get-ChildItem 'C:\ProgramData\worker-tools\env\*.json' | Sort-Object Name) {
