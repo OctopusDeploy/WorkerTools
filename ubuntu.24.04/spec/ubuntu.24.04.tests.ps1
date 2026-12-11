@@ -3,135 +3,56 @@ $ErrorActionPreference = "Continue"
 $pesterModules = @( Get-Module -Name "Pester");
 Write-Host 'Running tests with Pester v'+$($pesterModules[0].Version)
 
-Describe  'installed dependencies' {
-    It 'has Octopus.Client installed ' {
-        $expectedVersion = "21.6.2652"
-        [Reflection.AssemblyName]::GetAssemblyName("/Octopus.Client.dll").Version.ToString() | Should -Match "$expectedVersion.0"
-    }
+# One It per tool in ../versions.json: the probe's output must contain the pinned version (or match
+# expect). A null version only needs the probe to succeed.
 
-    It 'has dotnet installed' {
-        [string](& dotnet --version) | Should -Match '10.0.\d+'
-        $LASTEXITCODE | Should -be 0
+BeforeDiscovery {
+    $manifest = Get-Content (Join-Path $PSScriptRoot '..' 'versions.json') -Raw | ConvertFrom-Json
+    $tools = foreach ($prop in $manifest.tools.PSObject.Properties) {
+        $spec = $prop.Value
+        $expect = $spec.expect
+        if (-not $expect -and $spec.version) {
+            # Numeric core: "v0.2.19" -> "0.2.19", "2.92.0-1~noble" -> "2.92.0"; "edge-26.12.1" is kept.
+            $v = $spec.version -replace '^v', ''
+            $core = if ($v -match '^(\d+(?:\.\d+)*)') { $Matches[1] } else { $v }
+            $expect = [regex]::Escape($core)
+        }
+        @{
+            Key     = $prop.Name
+            Name    = $spec.name
+            Version = if ($spec.version) { $spec.version } else { 'distro package' }
+            Probe   = $spec.test
+            Expect  = $expect
+        }
     }
+}
 
-    It 'has java installed' {
-        $output = & java --version
-        [string]$output | Should -Match '21\.0\.'
-        $LASTEXITCODE | Should -be 0
+Describe 'image metadata' {
+    It 'bakes in the version manifest generated from versions.json' {
+        $baked = Get-Content '/opt/worker-tools/versions.json' -Raw
+        $generated = Get-Content (Join-Path $PSScriptRoot '..' 'versions.image.json') -Raw
+        $baked | Should -BeExactly $generated
     }
+}
 
-    It 'has aws powershell module installed' {
-        (Get-Module AWSPowerShell.NetCore -ListAvailable).Version.ToString() | Should -Be '5.0.207'
+# The root tests below cannot catch root-only directories or files, so run each probe as "nobody".
+Describe 'installed tools as a non-root user' {
+    It '<Name> (<Version>)' -ForEach $tools {
+        $output = (& setpriv --reuid=65534 --regid=65534 --clear-groups env HOME=/tmp pwsh -NoLogo -NoProfile -Command $Probe 2>&1 | Out-String)
+        $LASTEXITCODE | Should -Be 0 -Because "'$Probe' must succeed as a non-root user. Output: $output"
+        if ($Expect) {
+            $output | Should -Match $Expect -Because "'$Probe' must report $Version"
+        }
     }
+}
 
-    It 'has az installed' {
-        $output = (& az version) | ConvertFrom-Json
-        $output.'azure-cli' | Should -Be '2.92.0'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has az powershell module installed' {
-        (Get-Module Az -ListAvailable).Version.ToString() | Should -Be '15.5.0'
-    }
-
-    It 'has aws cli installed' {
-        $output = & aws --version 2>&1
-        [string]$output | Should -Match '2.39.6'
-    }
-
-    It 'has node installed' {
-        [string](& node --version) | Should -Match '^v24\.22\.1$'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has kubectl installed' {
-        $output = & kubectl version --client
-        [string]$output | Should -Match '1.36.\d+'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has kubelogin installed' {
-        $output = & kubelogin --version
-        [string]$output | Should -Match 'v0.2.19'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has helm installed' {
-        [string](& helm version) | Should -Match '3.21.3'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has terraform installed' {
-        $output = & terraform version
-        [string]$output | Should -Match '1.15.8'
-    }
-
-    It 'has python3 installed' {
-        [string](& python3 --version) | Should -Match '3.14.\d+'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has gcloud installed' {
-        $output = & gcloud --version
-        [string]$output | Should -Match '592.0.0'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has gke-gcloud-auth-plugin installed' {
-        $output = & gke-gcloud-auth-plugin --version
-        [string]$output | Should -Match 'Kubernetes v'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has octopus cli installed' {
-        [string](& octopus version) | Should -Match '2.21.0'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has eksctl installed' {
-        [string](& eksctl version) | Should -Match '0.226.0'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has ecs-cli installed' {
-        [string](& ecs-cli --version) | Should -Match '1.21.0'
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has mvn installed' {
-        & mvn --version | Out-Null
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has gradle installed' {
-        & gradle --version | Out-Null
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has aws-iam-authenticator installed' {
-        & aws-iam-authenticator version | Out-Null
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has istioctl installed' {
-        & istioctl version --remote=false | Out-Null
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'has linkerd installed' {
-        & linkerd version --client | Out-Null
-        $LASTEXITCODE | Should -be 0
-    }
-
-    It 'should have installed powershell core' {
-        $output = & pwsh --version
-        $LASTEXITCODE | Should -be 0
-        $output | Should -Match '^PowerShell 7\.6\.1*'
-    }
-
-    It 'should have installed argo cli' {
-        $output = (& argocd version --client) -join "`n"
-        $LASTEXITCODE | Should -be 0
-        $output | Should -Match '3.3.9'
+Describe 'installed tools' {
+    It '<Name> (<Version>)' -ForEach $tools {
+        $global:LASTEXITCODE = 0
+        $output = (Invoke-Expression "$Probe 2>&1" | Out-String)
+        $LASTEXITCODE | Should -Be 0 -Because "'$Probe' must succeed. Output: $output"
+        if ($Expect) {
+            $output | Should -Match $Expect -Because "'$Probe' must report $Version"
+        }
     }
 }
