@@ -1,0 +1,159 @@
+{
+  "image": "octopusdeploy/worker-tools",
+  "imageSuffix": "ubuntu.24.04",
+  "baseImage": "ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391",
+  "tools": {
+    "argocd": {
+      "name": "Argo CD CLI",
+      "version": "3.3.9"
+    },
+    "aws-cli": {
+      "name": "AWS CLI",
+      "version": "2.39.6"
+    },
+    "aws-iam-authenticator": {
+      "name": "AWS IAM Authenticator",
+      "version": "0.7.14"
+    },
+    "aws-powershell": {
+      "name": "AWS PowerShell",
+      "version": "5.0.207"
+    },
+    "azure-cli": {
+      "name": "Azure CLI",
+      "version": "2.92.0-1~noble"
+    },
+    "azure-powershell": {
+      "name": "Azure PowerShell",
+      "version": "15.5.0"
+    },
+    "dotnet-sdk": {
+      "name": ".NET SDK",
+      "version": "10.0"
+    },
+    "ecs-cli": {
+      "name": "ECS CLI",
+      "version": "1.21.0"
+    },
+    "eksctl": {
+      "name": "eksctl",
+      "version": "0.226.0"
+    },
+    "google-cloud-cli": {
+      "name": "Google Cloud CLI",
+      "version": "592.0.0-0"
+    },
+    "google-cloud-gke-auth-plugin": {
+      "name": "Google Cloud GKE auth plugin",
+      "version": "592.0.0-0"
+    },
+    "helm": {
+      "name": "Helm",
+      "version": "3.21.3"
+    },
+    "istio": {
+      "name": "Istio CLI",
+      "version": "1.29.2"
+    },
+    "java-jdk": {
+      "name": "Java JDK",
+      "version": "21"
+    },
+    "kubectl": {
+      "name": "kubectl",
+      "version": "1.36.7"
+    },
+    "kubelogin": {
+      "name": "kubelogin",
+      "version": "0.2.19"
+    },
+    "linkerd": {
+      "name": "Linkerd CLI",
+      "version": "edge-26.12.1"
+    },
+    "nodejs": {
+      "name": "Node.js",
+      "version": "24.22.1"
+    },
+    "octopus-cli": {
+      "name": "Octopus CLI",
+      "version": "2.21.0"
+    },
+    "octopus-client": {
+      "name": "Octopus Client",
+      "version": "21.6.2652"
+    },
+    "powershell": {
+      "name": "PowerShell",
+      "version": "7.6.1"
+    },
+    "python": {
+      "name": "Python 3",
+      "version": "3.14"
+    },
+    "terraform": {
+      "name": "Terraform",
+      "version": "1.15.8"
+    },
+    "yq": {
+      "name": "yq",
+      "version": "4.54.3"
+    },
+    "augeas-tools": {
+      "name": "augeas-tools",
+      "version": null
+    },
+    "dotnet-runtime-deps": {
+      "name": ".NET runtime dependencies for self-contained apps (Calamari)",
+      "version": null
+    },
+    "curl": {
+      "name": "curl",
+      "version": null
+    },
+    "git": {
+      "name": "git",
+      "version": null
+    },
+    "gradle": {
+      "name": "Gradle",
+      "version": null
+    },
+    "jq": {
+      "name": "jq",
+      "version": null
+    },
+    "maven": {
+      "name": "Maven",
+      "version": null
+    },
+    "npm": {
+      "name": "npm (bundled with Node.js)",
+      "version": null
+    },
+    "openssh-client": {
+      "name": "openssh-client",
+      "version": null
+    },
+    "pip": {
+      "name": "pip (Python 3)",
+      "version": null
+    },
+    "rsync": {
+      "name": "rsync",
+      "version": null
+    },
+    "unzip": {
+      "name": "unzip",
+      "version": null
+    },
+    "wget": {
+      "name": "wget",
+      "version": null
+    },
+    "xxd": {
+      "name": "xxd",
+      "version": null
+    }
+  }
+}
